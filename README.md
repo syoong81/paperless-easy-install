@@ -80,7 +80,7 @@ Before you load the whole client list, scan the counter page from **one printer 
 2. Go to the **Content** tab. It shows the text Paperless read from the page.
 3. Check that the **serial number is there and spelled correctly**.
 
-If it's right, matching will work for that brand. If a brand's serial number comes out wrong (for example `O` instead of `0`, or split by a space), make a note of the brand and what it read. The matching can be adjusted for it.
+Small reading mistakes are already allowed for. Text recognition often mixes up `0`/`O`, `1`/`I`/`L`, `5`/`S`, `8`/`B` and `2`/`Z`, and sometimes adds or drops a space, so `SN0025` also matches when it's read as `SNO025`. If a brand's serial number comes out wrong in some other way, make a note of the brand and what it read, so the matching can be adjusted for it.
 
 ## 4. Load the client list
 
@@ -121,13 +121,17 @@ paperless-clients --retag
 
 ### Clients with many printers
 
-Paperless allows 256 characters in a client's match list, which is about 20 serial numbers. For a client with more, the script turns matching off on the client itself and creates a Paperless **workflow** named `Serials: client NAME` that matches all of them. You don't need to do anything differently. The workflows are listed under **Manage > Workflows**.
+Paperless allows 256 characters in a client's match list, which is about 10 serial numbers once reading mistakes are allowed for. For a client with more, the script turns matching off on the client itself and creates a Paperless **workflow** named `Serials: client NAME` that matches all of them. New scans are sorted the same way, and the workflows are listed under **Manage > Workflows**.
+
+One difference: `paperless-clients --retag` doesn't run these workflows. Documents for such a client that were already in Paperless before you loaded the list have to be set by hand. Select them in the document list, then set the **Correspondent** for all of them at once.
+
+The script also refuses two serial numbers for different clients that would look the same to text recognition, such as `AB10` and `A81O`.
 
 ## Using it day to day
 
 - **Everything for one client**: Documents > filter **Correspondent**.
 - **Everything for a third party**: filter **Tags**.
-- **Documents that weren't recognised**: Documents > Correspondent: *Not assigned*. Open one, check the **Content** tab for the serial number, then either fix the list or set the client by hand.
+- **Documents that weren't recognised**: Documents > Correspondent: *Not assigned*. Open one, check the **Content** tab for the serial number, then either fix the list or set the client by hand. On disk they're kept in a folder named `none` until a client is set, and then they move to that client's folder.
 - **Mark as checked**: remove the **Inbox** tag.
 
 ## Troubleshooting
@@ -155,7 +159,16 @@ Everything is in **`/opt/paperless`**: documents, the database and settings. On 
 
 ## Status
 
-Not yet tested on a real Proxmox host or Paperless server. The client import has been tested against a simulated Paperless API, including clients with more than 20 serial numbers and lists with mistakes.
+| What | Result |
+|---|---|
+| Install in a Debian 13 LXC container on Proxmox VE 9.3 (Paperless-ngx API version 10) | ✅ Docker and Compose from Debian's packages, Paperless, the scan share, ufw and nightly updates set up on the first run |
+| Scan share | ✅ Files saved over SMB are picked up and removed from the share. A wrong password is refused. |
+| Sorting by serial number | ✅ Ricoh-, Canon-, Kyocera- and HP-style test pages: each known serial went to its client, a third-party repair also got its third-party tag, and an unknown serial stayed unassigned with the Inbox tag |
+| Reading mistakes | ✅ A serial read as `SNO000000026` instead of `SN0000000026` still matched |
+| Client with 30 serial numbers | ✅ Sorted through the workflow |
+| `paperless-clients`, run again, and `--retag` | ✅ |
+
+The test pages were made on a computer, not scanned on a printer, so real scans should still be checked (step 3).
 
 ## License
 

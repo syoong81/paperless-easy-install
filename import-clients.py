@@ -30,6 +30,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -38,7 +39,13 @@ import urllib.request
 # Paperless's matching algorithms (documents/models.py, MatchingModel).
 MATCH_NONE = 0
 MATCH_ANY = 1
+MATCH_REGEX = 4
 MATCH_MAX = 256  # max length of a 'match' field in Paperless
+
+# Characters that text recognition (OCR) often mixes up. A serial number matches
+# when it's read with any of these swapped, e.g. SN0025 also matches SNO025.
+LOOKALIKES = ["0O", "1IL", "5S", "8B", "2Z"]
+_CLASS = {ch: grp for grp in LOOKALIKES for ch in grp}
 
 # Workflow constants (documents/models.py), used only for clients with too many
 # serial numbers to fit in one match field.
@@ -119,13 +126,14 @@ def parse_list(path):
         if '"' in serial:
             problems.append(f"row {n}: a serial number can't contain a \" character")
             continue
-        key = serial.upper()
+        key = lookalike_key(serial)
         if key in seen and seen[key][1].lower() != client.lower():
-            problems.append(
-                f"row {n}: serial {serial} is also listed for {seen[key][1]} (row {seen[key][0]})"
-            )
+            other = seen[key]
+            same = "is also listed" if other[2].upper() == serial.upper() else \
+                f"looks the same to text recognition as {other[2]}, listed"
+            problems.append(f"row {n}: serial {serial} {same} for {other[1]} (row {other[0]})")
             continue
-        seen.setdefault(key, (n, client))
+        seen.setdefault(key, (n, client, serial))
         client = names.setdefault(client.lower(), client)
         clients.setdefault(client, [])
         if serial not in clients[client]:
@@ -142,26 +150,44 @@ def parse_list(path):
     return clients, third
 
 
-def match_terms(serials):
-    """Serials as Paperless 'Any word' terms; serials with spaces are quoted."""
-    return [f'"{s}"' if " " in s else s for s in serials]
+def lookalike_key(serial):
+    """The serial as text recognition might see it: look-alike characters made equal."""
+    return "".join(_CLASS.get(c, c)[0] for c in serial.upper() if not c.isspace())
 
 
-def chunk_terms(terms, limit=MATCH_MAX):
-    """Split terms into match strings of at most `limit` characters."""
-    chunks, current = [], ""
-    for t in terms:
-        candidate = f"{current} {t}" if current else t
-        if len(candidate) <= limit:
-            current = candidate
+def serial_pattern(serial):
+    """A regex for one serial that allows look-alike characters and missing or extra
+    spaces, e.g. SN0025 -> SN[0O]{2}[2Z][5S]."""
+    tokens = []
+    for c in serial.upper():
+        if c.isspace():
+            tok = r"\s*"
+        elif c in _CLASS:
+            tok = f"[{_CLASS[c]}]"
         else:
-            if current:
-                chunks.append(current)
-            if len(t) > limit:
-                raise ListError(f"Serial number too long: {t}")
-            current = t
+            tok = re.escape(c)
+        if tokens and tokens[-1][0] == tok and tok != r"\s*":
+            tokens[-1][1] += 1
+        else:
+            tokens.append([tok, 1])
+    return "".join(t if n == 1 else (f"{t}{{{n}}}" if n > 2 or len(t) > 1 else t * n)
+                   for t, n in tokens)
+
+
+def chunk_patterns(serials, limit=MATCH_MAX):
+    """Regexes of at most `limit` characters that together match all the serials."""
+    wrap = lambda parts: r"\b(?:" + "|".join(parts) + r")\b"
+    chunks, current = [], []
+    for s in serials:
+        p = serial_pattern(s)
+        if len(wrap([p])) > limit:
+            raise ListError(f"Serial number too long: {s}")
+        if current and len(wrap(current + [p])) > limit:
+            chunks.append(wrap(current))
+            current = []
+        current.append(p)
     if current:
-        chunks.append(current)
+        chunks.append(wrap(current))
     return chunks
 
 
@@ -222,7 +248,8 @@ class Paperless:
 # Applying the list
 # ---------------------------------------------------------------------------
 def apply(api, clients, third):
-    api.request("GET", "")  # learns the API version
+    # The first request also learns the API version (newer Paperless versions
+    # redirect a bare /api/ to a web page, so don't start there).
     existing = {
         "correspondents": {c["name"].lower(): c for c in api.all("correspondents")},
         "tags": {t["name"].lower(): t for t in api.all("tags")},
@@ -233,10 +260,9 @@ def apply(api, clients, third):
 
     def ensure(kind, name, serials, label):
         """Create or update a correspondent or tag that matches these serials."""
-        terms = match_terms(serials)
-        chunks = chunk_terms(terms)
+        chunks = chunk_patterns(serials)
         if len(chunks) == 1:
-            fields = {"match": chunks[0], "matching_algorithm": MATCH_ANY, "is_insensitive": True}
+            fields = {"match": chunks[0], "matching_algorithm": MATCH_REGEX, "is_insensitive": True}
         else:
             # Too many serials for one match field: a workflow does the matching instead.
             fields = {"match": "", "matching_algorithm": MATCH_NONE, "is_insensitive": True}
@@ -264,7 +290,7 @@ def apply(api, clients, third):
         else:
             action["assign_tags"] = [obj["id"]]
         triggers = [
-            {"type": TRIGGER_DOCUMENT_ADDED, "matching_algorithm": MATCH_ANY,
+            {"type": TRIGGER_DOCUMENT_ADDED, "matching_algorithm": MATCH_REGEX,
              "match": c, "is_insensitive": True}
             for c in chunks
         ]
@@ -306,12 +332,21 @@ def apply(api, clients, third):
 
     # A client left out of the list keeps its old serials: warn if they overlap.
     listed = {n.lower() for n in clients}
-    all_serials = {s.upper() for ss in clients.values() for s in ss}
+    all_serials = sorted({s for ss in clients.values() for s in ss})
     for c in existing["correspondents"].values():
-        if c["name"].lower() in listed or c.get("matching_algorithm") != MATCH_ANY:
+        if c["name"].lower() in listed or not c.get("match"):
             continue
-        old = {t.strip('"').upper() for t in c.get("match", "").split()}
-        overlap = sorted(old & all_serials)
+        if c.get("matching_algorithm") == MATCH_ANY:
+            old = {t.strip('"').upper() for t in c["match"].split()}
+            overlap = [s for s in all_serials if s.upper() in old]
+        elif c.get("matching_algorithm") == MATCH_REGEX:
+            try:
+                rx = re.compile(c["match"], re.IGNORECASE)
+            except re.error:
+                continue
+            overlap = [s for s in all_serials if rx.search(s)]
+        else:
+            continue
         if overlap:
             print(f"  [!] {c['name']} is not in the list but still matches {', '.join(overlap)}. "
                   f"Remove those in Paperless (Correspondents > {c['name']} > Match).")

@@ -301,12 +301,12 @@ cat > /usr/local/bin/paperless-clients <<EOF
 # Added by install-paperless.sh: load the client / serial number list into Paperless.
 #   paperless-clients /root/clients.csv            add or update clients and their serials
 #   paperless-clients /root/clients.csv --dry-run  only show what would change
-#   paperless-clients --retag                      sort documents still in the Inbox again
+#   paperless-clients --retag                      sort documents already in Paperless again
 set -euo pipefail
 cd $PAPERLESS_DIR
 if [[ "\${1:-}" == --retag ]]; then
-  # Matches correspondents and tags again on documents in the Inbox that have none yet.
-  exec docker compose exec -T webserver document_retagger -c -T -i --use-first
+  # Matches clients and third parties again. A client already set on a document is kept.
+  exec docker compose exec -T webserver document_retagger -c -T --use-first
 fi
 [[ \$# -ge 1 ]] || { sed -n '2,5p' "\$0"; exit 1; }
 # A token for the admin user (made the first time, the same one afterwards).
