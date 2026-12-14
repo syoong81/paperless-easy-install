@@ -52,11 +52,12 @@ In a Proxmox LXC container's console you're root, so leave out `sudo`. At the en
 
 | System | Status |
 |---|---|
-| Debian 13 (trixie), new LXC container from `proxmox-lxc.sh` on Proxmox VE 9.3, Paperless-ngx 3.6 | ✅ Tested: install, Docker and Compose from Debian's packages, scan share, ufw firewall, nightly updates set up, re-running the script, console status screen |
-| Sorting by serial number | ✅ Tested with Ricoh-, Canon-, Kyocera- and HP-style test pages: each known serial went to its client, a third-party repair also got its tag, an unknown serial stayed in the Inbox, and a serial read as `SNO…` instead of `SN0…` still matched |
+| Debian 13 (trixie), new LXC container from the one-line `proxmox-lxc.sh` command on Proxmox VE 9.3, Paperless-ngx 3.6 | ✅ Tested from the public GitHub copy with no menu: install, Docker and Compose from Debian's packages, web and scan share logins (wrong passwords refused), scans uploaded through the share sorted by client, ufw firewall, nightly updates set up, console status screen without a password. Re-running the script also tested |
+| Ubuntu 26.04 LTS, new LXC container from the one-line `proxmox-lxc.sh` command on Proxmox VE 9.3, Paperless-ngx 3.6 | ✅ Tested from the public GitHub copy with no menu: the same checks as Debian 13, all passed |
+| Sorting by serial number | ✅ Tested with Ricoh-, Canon-, Kyocera- and HP-style test pages: each known serial went to its client, a third-party repair also got its tag, an unknown serial stayed in the Inbox with no client, and a serial read as `SNO…` instead of `SN0…` still matched |
 | Client with 30 serial numbers | ✅ Tested: sorted through a Paperless workflow |
 | `paperless-logins` | ✅ Tested: changing both logins; the old share login stops working; re-running the install keeps the changed logins |
-| Debian 12, Ubuntu 24.04 / 26.04, VM or physical machine | Supported, not yet tested |
+| Debian 12, Ubuntu 24.04, and any of them on a VM or physical machine | Supported, not yet tested |
 
 The test pages were made on a computer, not scanned on a printer, so check real scans first ([step 6](INSTALL.md#6-check-the-serial-number-reads-correctly)). The machine must be 64-bit Intel/AMD (x86_64) or ARM (aarch64).
 
