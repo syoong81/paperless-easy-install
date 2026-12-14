@@ -2,10 +2,9 @@
 #
 # proxmox-lxc.sh - Create a new Proxmox LXC container with Paperless-ngx and a scan share.
 #
-# Run this on the Proxmox HOST (Node > Shell in the web UI), as root, from a copy of
-# this repository:
-#   git clone https://forgejo.themalayantiger.com/syoong81/paperless-easy-install.git
-#   bash paperless-easy-install/proxmox-lxc.sh
+# Run this on the Proxmox HOST (Node > Shell in the web UI), as root:
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/syoong81/paperless-easy-install/main/proxmox-lxc.sh)"
+# or from a copy of this repository: bash paperless-easy-install/proxmox-lxc.sh
 #
 # It downloads the official Debian (or Ubuntu) container template, creates an
 # unprivileged container with the features Docker needs (nesting, keyctl), copies
@@ -38,7 +37,7 @@
 #
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://forgejo.themalayantiger.com/syoong81/paperless-easy-install.git}"
+REPO_URL="${REPO_URL:-https://github.com/syoong81/paperless-easy-install.git}"
 REPO_DIR="/root/paperless-easy-install"
 REPO_FILES=(install-paperless.sh paperless-status.sh import-clients.py clients.example.csv)
 
@@ -273,7 +272,7 @@ else
   in_ct bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates >/dev/null" \
     || die "Could not install git in the container."
   in_ct bash -c "rm -rf $REPO_DIR && git clone -q $REPO_URL $REPO_DIR" \
-    || die "Could not download the scripts from $REPO_URL. If the repository is private, clone it on this host first and run proxmox-lxc.sh from there."
+    || die "Could not download the scripts from $REPO_URL."
 fi
 
 log "Installing Paperless-ngx inside the container (about 5-15 minutes)"

@@ -24,14 +24,10 @@ Printer  --scan to folder (SMB)-->  \\SERVER\scans  -->  Paperless reads the pag
 
 ### On Proxmox: a new LXC container, in one command
 
-In the **Proxmox host shell** (Node > Shell). Since this repository is private, clone it first (it asks for your Forgejo login):
+In the **Proxmox host shell** (Node > Shell):
 
 ```bash
-git clone https://forgejo.themalayantiger.com/syoong81/paperless-easy-install.git ~/paperless-easy-install
-```
-
-```bash
-bash ~/paperless-easy-install/proxmox-lxc.sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/syoong81/paperless-easy-install/main/proxmox-lxc.sh)"
 ```
 
 A menu lets you use the defaults or choose them. The defaults are Debian 13, 2 cores, 3 GB RAM, a 32 GB disk, DHCP, the firewall on, and updates every night at 03:00. The container gets the `nesting` and `keyctl` features that Docker needs.
@@ -39,14 +35,14 @@ A menu lets you use the defaults or choose them. The defaults are Debian 13, 2 c
 The settings can also go in front of the command, which skips the menu:
 
 ```bash
-var_disk=64 var_ram=4096 bash ~/paperless-easy-install/proxmox-lxc.sh
+var_disk=64 var_ram=4096 bash -c "$(curl -fsSL https://raw.githubusercontent.com/syoong81/paperless-easy-install/main/proxmox-lxc.sh)"
 ```
 
 ### By hand, on any Debian 12/13 or Ubuntu 24.04/26.04 machine or VM
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
-git clone https://forgejo.themalayantiger.com/syoong81/paperless-easy-install.git ~/paperless-easy-install
+git clone https://github.com/syoong81/paperless-easy-install.git ~/paperless-easy-install
 sudo bash ~/paperless-easy-install/install-paperless.sh
 ```
 
