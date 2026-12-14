@@ -34,12 +34,14 @@
 #
 # Install options passed on to install-paperless.sh:
 #   OCR_LANGUAGE=eng  SMB1=1  SKIP_FIREWALL=1  AUTO_UPDATES=0  UPDATE_TIME=03:00
+#   ADMIN_USER=admin ADMIN_PASSWORD=...   Paperless web login (default: random password)
+#   SCAN_USER=scanner SCAN_PASSWORD=...   Scan share login    (default: random password)
 #
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/syoong81/paperless-easy-install.git}"
 REPO_DIR="/root/paperless-easy-install"
-REPO_FILES=(install-paperless.sh paperless-status.sh import-clients.py clients.example.csv)
+REPO_FILES=(install-paperless.sh paperless-status.sh paperless-logins.sh import-clients.py clients.example.csv)
 
 # The repository this script was started from, if any (then nothing is downloaded).
 SRC_DIR=""
@@ -49,7 +51,8 @@ fi
 
 SHOW_MENU=1
 for v in var_os var_version var_ctid var_hostname var_cpu var_ram var_swap var_disk var_storage \
-         var_bridge var_password var_sshkey OCR_LANGUAGE SMB1 SKIP_FIREWALL AUTO_UPDATES UPDATE_TIME; do
+         var_bridge var_password var_sshkey OCR_LANGUAGE SMB1 SKIP_FIREWALL AUTO_UPDATES UPDATE_TIME \
+         ADMIN_USER ADMIN_PASSWORD SCAN_USER SCAN_PASSWORD; do
   [[ -n "${!v:-}" ]] && SHOW_MENU=0
 done
 case "${var_menu:-}" in 0) SHOW_MENU=0 ;; 1) SHOW_MENU=1 ;; esac
@@ -67,6 +70,10 @@ SMB1="${SMB1:-0}"
 SKIP_FIREWALL="${SKIP_FIREWALL:-0}"
 AUTO_UPDATES="${AUTO_UPDATES:-1}"
 UPDATE_TIME="${UPDATE_TIME:-03:00}"
+ADMIN_USER="${ADMIN_USER:-admin}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
+SCAN_USER="${SCAN_USER:-scanner}"
+SCAN_PASSWORD="${SCAN_PASSWORD:-}"
 
 log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*" >&2; }
@@ -93,12 +100,36 @@ pick_from() {
   wt --menu "$question" 16 60 6 "${items[@]}"
 }
 
+ask_password() {  # ask_password "what" -> password (empty: random), asked twice
+  local p1 p2
+  while true; do
+    p1=$(wt --passwordbox "Password for $1 (at least 8 characters).\n\nLeave it empty for a random one (shown at the end)." 11 64) || cancelled
+    [[ -z "$p1" ]] && { echo ""; return; }
+    if (( ${#p1} < 8 )); then wt --msgbox "At least 8 characters, please." 8 50; continue; fi
+    p2=$(wt --passwordbox "The same password again" 8 64) || cancelled
+    [[ "$p1" == "$p2" ]] && { echo "$p1"; return; }
+    wt --msgbox "The passwords don't match. Try again." 8 50
+  done
+}
+
+logins_menu() {
+  ADMIN_USER=$(wt --inputbox "Paperless web login: user name" 8 60 "$ADMIN_USER") || cancelled
+  ADMIN_PASSWORD=$(ask_password "the Paperless web login ($ADMIN_USER)")
+  SCAN_USER=$(wt --inputbox "Scan share login (what the printers use): user name" 8 64 "$SCAN_USER") || cancelled
+  SCAN_PASSWORD=$(ask_password "the scan share ($SCAN_USER).\nLetters and digits only work on every printer")
+}
+
 settings_menu() {
   local choice os
   choice=$(wt --menu "Create a new Proxmox LXC container with Paperless-ngx and a scan share.\n\nDefault settings: Debian 13, unprivileged, 2 cores, 3 GB RAM, 32 GB disk, DHCP on vmbr0, firewall on, all updates installed every night at 03:00, no root password (the Proxmox console opens straight to the status screen)." 19 72 2 \
     default  "Use the default settings" \
     advanced "Choose the settings") || cancelled
-  [[ "$choice" == advanced ]] || return 0
+  if [[ "$choice" != advanced ]]; then
+    if wt --yesno "Choose the logins now?\n\n - the Paperless web login\n - the scan share login the printers use\n\nNo: user 'admin' and share user 'scanner', with random passwords shown at the end. You can change them later with 'paperless-logins'." 15 70; then
+      logins_menu
+    fi
+    return 0
+  fi
 
   os=$(wt --radiolist "Operating system (Space to select, Enter to continue)" 13 66 4 \
     debian-13    "Debian 13 (trixie)" ON \
@@ -120,6 +151,8 @@ settings_menu() {
   var_bridge=$(pick_from "Network bridge" \
     $(ip -o link show type bridge | awk -F': ' '{print $2}' | sed 's/@.*//' | grep -v '^fwbr')) || cancelled
 
+  logins_menu
+
   var_password=$(wt --passwordbox "Root password (at least 5 characters).\n\nLeave it empty for no password: the Proxmox console then opens straight to a root shell with the Paperless status." 12 64) || cancelled
 
   OCR_LANGUAGE=$(wt --inputbox "Language(s) of your documents, for text recognition.\n\neng = English. Several: eng+deu" 11 60 "$OCR_LANGUAGE") || cancelled
@@ -140,8 +173,9 @@ settings_menu() {
   Disk      : $var_disk GB on $var_storage
   Network   : $var_bridge (DHCP)
   Login     : root, $([[ -n "$var_password" ]] && echo "with your password" || echo "no password (console opens directly)")
+  Logins    : web $ADMIN_USER, share $SCAN_USER (passwords: $([[ -n "$ADMIN_PASSWORD$SCAN_PASSWORD" ]] && echo "yours / random if empty" || echo random))
   Languages : $OCR_LANGUAGE, SMB1: $( ((SMB1)) && echo on || echo off ), firewall: $( ((SKIP_FIREWALL)) && echo off || echo on )
-  Updates   : $( ((AUTO_UPDATES)) && echo "every night at $UPDATE_TIME" || echo off )" 21 70 || cancelled
+  Updates   : $( ((AUTO_UPDATES)) && echo "every night at $UPDATE_TIME" || echo off )" 22 74 || cancelled
 }
 
 if (( SHOW_MENU )) && [[ -t 0 && -t 1 ]] && command -v whiptail >/dev/null; then
@@ -162,6 +196,12 @@ esac
 TEMPLATE_PREFIX="${var_os}-${var_version}-standard"
 
 [[ "$var_hostname" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]] || die "var_hostname='$var_hostname' is not a valid host name."
+for u in "$ADMIN_USER" "$SCAN_USER"; do
+  [[ "$u" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "User name '$u': use lower-case letters, digits, - and _ only."
+done
+for p in "$ADMIN_PASSWORD" "$SCAN_PASSWORD"; do
+  [[ -z "$p" ]] || (( ${#p} >= 8 )) || die "Passwords need at least 8 characters."
+done
 [[ "$UPDATE_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "UPDATE_TIME='$UPDATE_TIME' is not a time like 03:00 (24-hour clock)."
 for n in var_cpu var_ram var_swap var_disk; do
   [[ "${!n}" =~ ^[0-9]+$ ]] || die "$n must be a number (got '${!n}')."
@@ -278,6 +318,7 @@ fi
 log "Installing Paperless-ngx inside the container (about 5-15 minutes)"
 in_ct env OCR_LANGUAGE="$OCR_LANGUAGE" SMB1="$SMB1" SKIP_FIREWALL="$SKIP_FIREWALL" \
   AUTO_UPDATES="$AUTO_UPDATES" UPDATE_TIME="$UPDATE_TIME" \
+  ADMIN_USER="$ADMIN_USER" ADMIN_PASSWORD="$ADMIN_PASSWORD" SCAN_USER="$SCAN_USER" SCAN_PASSWORD="$SCAN_PASSWORD" \
   bash "$REPO_DIR/install-paperless.sh" \
   || die "The install failed. Fix the problem, then in the container's console run: bash $REPO_DIR/install-paperless.sh"
 

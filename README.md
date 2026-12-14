@@ -30,7 +30,7 @@ In the **Proxmox host shell** (Node > Shell):
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/syoong81/paperless-easy-install/main/proxmox-lxc.sh)"
 ```
 
-A menu lets you use the defaults or choose them. The defaults are Debian 13, 2 cores, 3 GB RAM, a 32 GB disk, DHCP, the firewall on, and updates every night at 03:00. The container gets the `nesting` and `keyctl` features that Docker needs.
+A menu lets you use the defaults or choose them, and asks whether you want to **choose the logins** (the Paperless web login and the scan share login). The defaults are Debian 13, 2 cores, 3 GB RAM, a 32 GB disk, DHCP, the firewall on, and updates every night at 03:00. The container gets the `nesting` and `keyctl` features that Docker needs.
 
 The settings can also go in front of the command, which skips the menu:
 
@@ -46,7 +46,27 @@ git clone https://github.com/syoong81/paperless-easy-install.git ~/paperless-eas
 sudo bash ~/paperless-easy-install/install-paperless.sh
 ```
 
-At the end it shows the **web address**, the **admin login** and the **scan share login**. They're saved in `/root/paperless-credentials.txt`. Run `paperless-status` at any time to see the address and what's running.
+At the end it shows the **web address**, the **web login** and the **scan share login**. They're saved in `/root/paperless-credentials.txt`. Run `paperless-status` at any time to see the address and what's running.
+
+### Logins
+
+Unless you choose them, the web login is user `admin` and the share login is user `scanner`, each with a random password. To see or change them, in the container's console (or the server's shell, as root):
+
+```bash
+paperless-logins            # shows both logins, with their passwords
+paperless-logins admin      # change the Paperless web login: asks for a user name and password
+paperless-logins share      # change the scan share login the printers use
+```
+
+Leave an answer empty to keep what's there. After changing the share login, update it on each printer. From the Proxmox host shell, the same works with `pct exec CTID -- paperless-logins`.
+
+You can also choose them when installing, which skips the questions:
+
+```bash
+ADMIN_USER=sheng ADMIN_PASSWORD='your password' SCAN_USER=scanner SCAN_PASSWORD='Scan2026x' bash -c "$(curl -fsSL https://raw.githubusercontent.com/syoong81/paperless-easy-install/main/proxmox-lxc.sh)"
+```
+
+Passwords need at least 8 characters. For the share, letters and digits are safest, because some printers don't accept symbols or spaces.
 
 | Setting | Meaning |
 |---|---|
@@ -55,6 +75,8 @@ At the end it shows the **web address**, the **admin login** and the **scan shar
 | `SKIP_FIREWALL=1` | Don't set up ufw |
 | `AUTO_UPDATES=0` | Don't install updates every night |
 | `UPDATE_TIME=03:00` | When the nightly updates run |
+| `ADMIN_USER=` `ADMIN_PASSWORD=` | The Paperless web login (default: `admin`, random password) |
+| `SCAN_USER=` `SCAN_PASSWORD=` | The scan share login (default: `scanner`, random password) |
 
 Running the install script again is safe. It keeps the passwords and all documents.
 
@@ -66,8 +88,8 @@ On each printer, add **one** SMB destination (often called *Scan to Folder*, *Sc
 |---|---|
 | Host / server | the server's IP address |
 | Share / path | `scans` (some printers want `\\IP\scans` or `smb://IP/scans`) |
-| User | `scanner` |
-| Password | the scan share password from the install |
+| User | the share user (`scanner` unless you chose another one) |
+| Password | the share password: run `paperless-logins` to see it |
 | File type | **PDF** (searchable PDF is fine too) |
 
 Every printer uses the same destination. You never add a folder per client.
@@ -138,7 +160,7 @@ The script also refuses two serial numbers for different clients that would look
 
 | Problem | What to do |
 |---|---|
-| The printer can't connect to the share | Check the IP, user `scanner` and password. Old printers may only speak SMB1: run `SMB1=1 bash install-paperless.sh` again. |
+| The printer can't connect to the share | Check the IP, and the share user and password (`paperless-logins` shows them). Old printers may only speak SMB1: run `SMB1=1 bash install-paperless.sh` again. |
 | Files stay in the share | Paperless rejected them. See **File Tasks** in Paperless. Usually it's an unsupported file type: scan as PDF. |
 | A document has the wrong client | The serial number is probably listed under two clients, or the page shows another printer's serial too. Check the **Content** tab. |
 | Paperless doesn't open | `cd /opt/paperless && docker compose ps`, then `docker compose logs webserver` |
@@ -155,6 +177,7 @@ Everything is in **`/opt/paperless`**: documents, the database and settings. On 
 | `install-paperless.sh` | Installs Docker, Paperless-ngx, the scan share, the firewall and nightly updates |
 | `import-clients.py` | Loads the client / serial number list into Paperless (also run as `paperless-clients`) |
 | `paperless-status.sh` | The status screen (`paperless-status`) |
+| `paperless-logins.sh` | Shows or changes the web and share logins (`paperless-logins`) |
 | `clients.example.csv` | An example client list |
 
 ## Status
@@ -167,6 +190,7 @@ Everything is in **`/opt/paperless`**: documents, the database and settings. On 
 | Reading mistakes | ✅ A serial read as `SNO000000026` instead of `SN0000000026` still matched |
 | Client with 30 serial numbers | ✅ Sorted through the workflow |
 | `paperless-clients`, run again, and `--retag` | ✅ |
+| `paperless-logins` | ✅ Changing both logins (including a password with spaces and symbols); the old share login stops working; running the install again keeps the changed logins |
 
 The test pages were made on a computer, not scanned on a printer, so real scans should still be checked (step 3).
 

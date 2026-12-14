@@ -40,11 +40,14 @@ if (( waiting > 0 )); then
   printf '  %-22s %s\n' "Waiting in the share" "$waiting file(s) (being read, or rejected: see Paperless > File Tasks)"
 fi
 
+ADMIN_USER=$(. "$PAPERLESS_DIR/.secrets" 2>/dev/null && echo "${ADMIN_USER:-admin}")
+SCAN_USER=$(. "$PAPERLESS_DIR/.secrets" 2>/dev/null && echo "${SCAN_USER:-scanner}")
+
 cat <<EOF
 
-  Web page     : http://$IP:$WEB_PORT
-  Scan share   : \\\\$IP\\$SHARE_NAME   (smb://$IP/$SHARE_NAME), user: scanner
-  Logins       : /root/paperless-credentials.txt
+  Web page     : http://$IP:$WEB_PORT   (user: ${ADMIN_USER:-admin})
+  Scan share   : \\\\$IP\\$SHARE_NAME   (smb://$IP/$SHARE_NAME), user: ${SCAN_USER:-scanner}
+  Logins       : paperless-logins   (shows the passwords; change them with: paperless-logins admin / share)
   Clients      : paperless-clients /root/clients.csv
   Logs         : cd $PAPERLESS_DIR && docker compose logs -f webserver
 
