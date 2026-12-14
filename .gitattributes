@@ -1,0 +1,5 @@
+# Shell scripts must keep Unix line endings, or bash fails with "bash\r: No such file or directory".
+*.sh text eol=lf
+*.py text eol=lf
+*.md text
+*.csv text

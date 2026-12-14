@@ -1,0 +1,4 @@
+# Your real client list: keep it out of the repository.
+clients.csv
+*.csv
+!clients.example.csv
