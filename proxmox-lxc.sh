@@ -373,7 +373,11 @@ if [[ $- == *i* ]] && ! shopt -q login_shell && [ -z "${SSH_CONNECTION:-}${PAPER
   /usr/local/bin/paperless-status
   clear() { command clear "$@"; /usr/local/bin/paperless-status; }
   bind -x '"\C-l": clear' 2>/dev/null
-  trap 'command clear; /usr/local/bin/paperless-status; printf "%s" "${PS1@P}"' WINCH
+  # Proxmox keeps this shell between visits and reattaches it, which resizes the
+  # terminal: redraw the status then. The prompt is redrawn only once bash has shown
+  # one, or it would show twice.
+  PROMPT_COMMAND="_paperless_prompted=1${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+  trap 'command clear; /usr/local/bin/paperless-status; [ -n "${_paperless_prompted:-}" ] && printf "%s" "${PS1@P}"' WINCH
 fi
 # <<< paperless-console
 EOF
